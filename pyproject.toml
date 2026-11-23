@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nat-revsec"
+dynamic = ["version"]
+description = "RevSec for the NVIDIA NeMo Agent Toolkit: stop risky agent actions before they run, catch prompt injection and leaked data, and keep a record of what every agent did."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [
+    { name = "RevSec / RevUp AI LLC", email = "hello@revupai.com" },
+]
+keywords = ["nemo-agent-toolkit", "nvidia-nat", "nat", "ai-agents", "ai-security", "guardrails", "mcp", "tool-calls", "governance"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
+dependencies = [
+    # The SDK's tool checks (revsec.tools for the workflow's own functions, revsec.mcp for MCP tools), content checks
+    # (revsec.checks), outcomes and registration; pinned below 0.6 because it also reuses a few of the SDK's helpers.
+    "revsec-sdk>=0.5.1,<0.6",
+    # Function middleware with InvocationContext (pre_invoke/post_invoke); tested on 1.8 and 1.9.
+    "nvidia-nat-core>=1.8,<2",
+]
+
+[project.optional-dependencies]
+# MCP tools come from the toolkit's MCP plugin; RevSec recognises them when it is installed.
+mcp = ["nvidia-nat-mcp>=1.8,<2"]
+test = ["pytest>=7", "pytest-asyncio>=0.23", "nvidia-nat-langchain>=1.8,<2", "nvidia-nat-mcp>=1.8,<2"]
+
+[project.entry-points."nat.components"]
+nat_revsec = "nat_revsec.register"
+
+[project.urls]
+Source = "https://github.com/RevUp-AI/nat-revsec"
+Issues = "https://github.com/RevUp-AI/nat-revsec/issues"
+"Start a free trial" = "https://app.revsec.app/start?from=nemo-agent-toolkit"
+
+[tool.setuptools.dynamic]
+version = { attr = "nat_revsec._version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["nat_revsec*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
