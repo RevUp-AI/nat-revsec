@@ -102,8 +102,16 @@ workflow, functions and function groups that list `revsec` under `middleware:` a
 
 Tools from an `mcp_client` function group are checked against that MCP server, filed under the group's name with its
 address (remote) or the package its command starts (local). A tool exposed under an alias (`tool_overrides`) is checked
-under its name on the server. RevSec never sends the launch command's other arguments or its environment, which can
-carry tokens.
+under its name on the server. RevSec never sends the launch command's other arguments, or the values in its
+environment and headers, which can carry tokens.
+
+RevSec is also told which tools each server offers (name, description and parameters,
+as the server lists them) and compares them with what was approved, so a tool that was added or reworded since goes to
+a person for review, and a policy with "Block: tools changed after approval" stops the server's calls until then. With
+them goes how the workflow signs in to the server, by name only: the header its key travels in (`custom_headers`), that
+an `auth_provider` signs in with OAuth, or the key variables a local server is started with (`env`). Never a key or a
+header's value. RevSec lists it among the agent's identities. Turn the report off with
+`revsec.mcp.configure(..., report_mcp_tools=False)`, or only the sign-in with `REVSEC_REPORT_IDENTITIES=0`.
 
 ## Options
 

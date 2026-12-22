@@ -24,9 +24,9 @@ classifiers = [
     "Topic :: Security",
 ]
 dependencies = [
-    # The SDK's tool checks (revsec.tools for the workflow's own functions, revsec.mcp for MCP tools), content checks
+    # The SDK's tool checks (revsec.tools for the workflow's own functions, revsec.mcp and revsec.toolset for MCP tools), content checks
     # (revsec.checks), outcomes and registration; pinned below 0.6 because it also reuses a few of the SDK's helpers.
-    "revsec-sdk>=0.5.1,<0.6",
+    "revsec-sdk>=0.5.5,<0.6",
     # Function middleware with InvocationContext (pre_invoke/post_invoke); tested on 1.8 and 1.9.
     "nvidia-nat-core>=1.8,<2",
 ]

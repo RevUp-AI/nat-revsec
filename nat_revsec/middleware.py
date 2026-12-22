@@ -38,7 +38,12 @@ What it does then, with nothing else to change in the workflow:
     personal data). A stopped request never reaches the model; a stopped tool
     result is replaced with one saying it was withheld;
   * the agent is put in RevSec's agent registry on its first request, with its
-    model and tools.
+    model and tools;
+  * RevSec is told which tools each MCP server offers (name, description and
+    parameters, as the server lists them) and how the workflow signs in to the
+    server, by name only: the header its key travels in, never the key. That
+    lets RevSec notice a tool that changed after approval, and list the
+    sign-in among the agent's identities.
 """
 from __future__ import annotations
 
@@ -61,7 +66,12 @@ from revsec import mcp as _mcp
 from revsec import tools as _tools
 
 from nat_revsec._version import __version__
-from nat_revsec.mcp import mcp_target
+from nat_revsec.mcp import listed_tools, mcp_groups, mcp_target, server_sign_in
+
+try:  # revsec-sdk 0.5.5 and later
+    from revsec import toolset as _toolset
+except ImportError:  # an older SDK: calls are checked as before, the tool list is not sent
+    _toolset = None
 
 logger = logging.getLogger("nat_revsec")
 
@@ -71,6 +81,9 @@ WORKFLOW = "<workflow>"                    # the toolkit's name for the workflow
 DEFAULT_AGENT_NAME = "nemo-agent-toolkit-workflow"
 # A toolkit conversation becomes one RevSec session (a UUID), so its calls show as one chain in the Activity Explorer.
 _SESSION_NAMESPACE = uuid.UUID("3d8e5a10-6b2c-4f7e-9a41-0c5b7e2f9d63")
+# An MCP server's tool list is read for RevSec at most this often, whether or not the server answered, so a server
+# that is slow to list its tools never adds a wait to every request.
+RELIST_SECONDS = 300.0
 
 
 class RevSecMiddlewareConfig(FunctionMiddlewareBaseConfig, name="revsec"):
@@ -182,6 +195,7 @@ class RevSecMiddleware(FunctionMiddleware):
         self._registered = not config.register_agent
         self._register_lock = asyncio.Lock()
         self._model: Optional[str] = None
+        self._tools_read: Dict[str, float] = {}            # MCP group → when its tool list was last read for RevSec
 
     @property
     def enabled(self) -> bool:
@@ -239,6 +253,35 @@ class RevSecMiddleware(FunctionMiddleware):
             sid = None
         return str(uuid.uuid5(_SESSION_NAMESPACE, str(sid))) if sid else None
 
+    async def _report_mcp_tools(self, workflow_config: Any) -> None:
+        """Tell RevSec what each MCP server's tools are, as the server lists them, and how the workflow signs in to
+        the server (by name only). Each server's list is read at most every few minutes and sent once, then again
+        only when it changes (``revsec.toolset``). Never raises, never stops a request."""
+        if _toolset is None or not (_mcp._config.enabled and getattr(_mcp._config, "report_mcp_tools", False)):
+            return
+        try:
+            groups = mcp_groups(getattr(workflow_config, "tool_names", None) or [], self._builder)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("RevSec was not told which tools the workflow's MCP servers offer: %s", e)
+            return
+        now = time.monotonic()
+        for name, ident in groups.items():
+            if now - self._tools_read.get(name, -RELIST_SECONDS) < RELIST_SECONDS:
+                continue
+            self._tools_read[name] = now
+            try:
+                group = await self._builder.get_function_group(name)
+                tools = await listed_tools(group)
+                if not tools:
+                    continue
+                provider = getattr(ident["config"], "auth_provider", None)
+                auth = await self._builder.get_auth_provider(provider) if provider else None
+                await _toolset.report(server=ident["server"], tools=tools, server_url=ident.get("server_url"),
+                                      package=ident.get("package"), transport=ident.get("transport"),
+                                      agent_id=self.agent_id, sign_in=server_sign_in(ident["config"], auth))
+            except Exception as e:  # noqa: BLE001 — a group that can't be read now is tried again later
+                logger.debug("RevSec was not told which tools MCP server %r offers: %s", name, e)
+
     # ── the request, before the agent sees it ─────────────────────────────
 
     async def _check_request(self, args: Tuple[Any, ...], kwargs: Dict[str, Any],
@@ -246,6 +289,7 @@ class RevSecMiddleware(FunctionMiddleware):
         """None when the request may go on; else the reply that stands in for the run."""
         if not self._registered:
             await self.aregister_agent(context.config)
+        await self._report_mcp_tools(context.config)
         if not (_mcp._config.enabled and _mcp._config.check_prompts):
             return None
         prompt = _request_text(args, kwargs)

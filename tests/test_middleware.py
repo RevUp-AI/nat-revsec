@@ -172,3 +172,26 @@ async def test_options_from_yaml_reach_the_sdk(tmp_path, revsec):
     assert out == "all done", "with check_prompts off the request is left to the AI gateway"
     assert [c["kind"] for c in revsec.contents] == ["tool_result"]
     assert sdk.mcp._config.failure_mode == "fail_closed"
+
+
+# ── a call held for a person's approval ────────────────────────────────────
+
+HOLD = {"refund_order": "RevSec stopped the tool call `refund_order`: your organization's policy "
+                        "\"Refunds need approval\" needs a person's approval for it."}
+
+
+async def test_a_held_function_waits_and_runs_once_a_person_approves(tmp_path, revsec):
+    revsec.hold = HOLD
+    path = write_workflow(tmp_path, revsec, [act("refund_order", {"order_id": "A1", "amount": 500}), FINAL])
+    assert await run_workflow(path, "Refund order A1") == "all done"
+    assert "refund_order" in workflow_parts.RAN
+    assert revsec.evaluations[0]["approval"] == "wait" and len(revsec.reads) == 1
+
+
+async def test_a_denied_function_never_runs_and_the_agent_is_told_why(tmp_path, revsec):
+    revsec.hold, revsec.approval_decision = HOLD, "denied"
+    path = write_workflow(tmp_path, revsec, [act("refund_order", {"order_id": "A1", "amount": 500}), FINAL])
+    await run_workflow(path, "Refund order A1")
+    assert "refund_order" not in workflow_parts.RAN
+    assert any("A person denied the tool call `refund_order`: Over the refund limit" in seen
+               for seen in workflow_parts.SEEN_BY_MODEL)
